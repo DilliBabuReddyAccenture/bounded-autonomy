@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Code Review Report</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      max-width: 1000px;
+      margin: 0 auto;
+      padding: 24px;
+      background: #f8f9fa;
+      color: #212529;
+    }
+    h1 { color: #2c3e50; border-bottom: 3px solid #3498db; padding-bottom: 12px; }
+    .summary {
+      background: white;
+      padding: 24px;
+      border-radius: 8px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+      margin: 24px 0;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 16px;
+    }
+    .metric { text-align: center; }
+    .metric-value { font-size: 2em; font-weight: bold; color: #3498db; }
+    .metric-label { color: #6c757d; font-size: 0.9em; }
+    ul { list-style: none; padding: 0; }
+    li { padding: 12px; margin: 8px 0; border-radius: 4px; background: white; }
+    .rec-critical { border-left: 4px solid #e74c3c; }
+    .rec-high { border-left: 4px solid #f39c12; }
+    .rec-medium { border-left: 4px solid #3498db; }
+    .rec-low { border-left: 4px solid #27ae60; }
+    .priority { font-weight: bold; margin-right: 8px; }
+    .rec-critical .priority { color: #e74c3c; }
+    .rec-high .priority { color: #f39c12; }
+    .rec-medium .priority { color: #3498db; }
+    .rec-low .priority { color: #27ae60; }
+    footer { text-align: center; color: #6c757d; margin-top: 32px; font-size: 0.9em; }
+  </style>
+</head>
+<body>
+  <h1>🔍 Code Review Report</h1>
+  
+  <div class="summary">
+    <div class="metric">
+      <div class="metric-value">65</div>
+      <div class="metric-label">Overall Score</div>
+    </div>
+    <div class="metric">
+      <div class="metric-value">3</div>
+      <div class="metric-label">Files Reviewed</div>
+    </div>
+    <div class="metric">
+      <div class="metric-value">0</div>
+      <div class="metric-label">Critical Issues</div>
+    </div>
+    <div class="metric">
+      <div class="metric-value">4</div>
+      <div class="metric-label">Tests Needed</div>
+    </div>
+    <div class="metric">
+      <div class="metric-value">7</div>
+      <div class="metric-label">Refactorings</div>
+    </div>
+  </div>
+
+  <h2>🎯 Top Recommendations</h2>
+  <ul>
+      <li class="rec-high">
+        <span class="priority">[HIGH]</span>
+        <strong>security</strong>: Vet the newly added unvetted pre-1.0 runtime dependency 'neverchange' (^0.0.1) before merging: verify its npm publisher, source repository, and install scripts, confirm it is needed, and pin/audit it in CI. Since no source file in this PR imports it, remove it if it is not required.
+        <br><small>Files: package.json, package-lock.json</small>
+      </li>
+    
+      <li class="rec-high">
+        <span class="priority">[HIGH]</span>
+        <strong>bug-risk</strong>: Fix the no-op guard in initDb: `if(db) db;` lacks a return, so every call re-creates the NeverChangeDB, re-registers migrations, and re-runs init (with a race under concurrent calls). Cache the initialization promise at module level and return it on subsequent calls.
+        <br><small>Files: src/db.ts</small>
+      </li>
+    
+      <li class="rec-high">
+        <span class="priority">[HIGH]</span>
+        <strong>testing</strong>: Add a test runner and tests for src/db.ts covering the highest-risk gaps: initDb reuse, addTodo's swallowed insert error, and deleteTodo's soft-delete SQL and rethrow behavior. Mock the neverchange module so the tests do not need a browser or OPFS.
+        <br><small>Files: src/db.ts</small>
+      </li>
+    
+      <li class="rec-medium">
+        <span class="priority">[MEDIUM]</span>
+        <strong>bug-risk</strong>: Guard exported functions against use before initDb() (db is null) and apply one consistent error-handling policy. addTodo currently swallows failures while updateTodo and deleteTodo rethrow, and toggleTodo and getTodos have no handling. Consider also excluding soft-deleted rows from toggleTodo and updateTodo.
+        <br><small>Files: src/db.ts</small>
+      </li>
+    
+      <li class="rec-medium">
+        <span class="priority">[MEDIUM]</span>
+        <strong>maintainability</strong>: Replace the `// @ts-ignore` on the neverchange import and the pervasive `any` type with a typed module declaration for the used API (NeverChangeDB, addMigrations, init, execute, query) and a Todo row type.
+        <br><small>Files: src/db.ts</small>
+      </li>
+    </ul>
+
+  <footer>
+    Generated at 2026-12-15T00:00:00.000Z • Duration: 300000ms
+  </footer>
+</body>
+</html>

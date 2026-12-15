@@ -1,0 +1,487 @@
+{
+  "pullRequest": {
+    "owner": "shinshin86",
+    "repo": "todo-opfs-sqlite",
+    "number": 1
+  },
+  "fileReviews": [
+    {
+      "file": "src/db.ts",
+      "codeQuality": {
+        "file": "src/db.ts",
+        "issues": [
+          {
+            "line": 7,
+            "severity": "high",
+            "category": "bug-risk",
+            "description": "`if(db) db;` is a no-op expression statement. It does not return the cached instance, so every initDb() call creates a new NeverChangeDB, re-registers migrations, and re-runs init(). Concurrent calls can also race: a second call overwrites the module-level `db` while the first is still initializing, so queries may run against an instance that has not finished init. The previous version cached the promise to avoid this.",
+            "suggestion": "Cache the initialization promise at module level (e.g. `let dbPromise: Promise<any> | null = null;`) and return it when set: `if (!dbPromise) { dbPromise = (async () => { ...create, addMigrations, init; return db; })(); } return dbPromise;`. Also add `return` semantics explicitly so intent is clear."
+          },
+          {
+            "line": 4,
+            "severity": "medium",
+            "category": "bug-risk",
+            "description": "`db` is a module-level `any` that is null until initDb() runs, but addTodo, getTodos, toggleTodo, updateTodo, and deleteTodo use it without any guard. Calling any of them before initDb() (or if initDb rejects) fails with an unhelpful TypeError on null.",
+            "suggestion": "Add a getter such as `function getDb() { if (!dbPromise) throw new Error('Database not initialized. Call initDb() first.'); return dbPromise; }` and use it in every exported function. Replace `any` with a typed interface for the methods actually used."
+          },
+          {
+            "line": 36,
+            "severity": "medium",
+            "category": "maintainability",
+            "description": "Error handling is inconsistent. addTodo swallows errors with console.error and returns normally, so callers cannot tell the insert failed. updateTodo and deleteTodo log and rethrow. toggleTodo has no try/catch at all, and getTodos does not handle errors either.",
+            "suggestion": "Pick one policy and apply it everywhere. Prefer logging and rethrowing (or returning a result object) so callers can react to failures, and remove the silent swallowing in addTodo."
+          },
+          {
+            "line": 53,
+            "severity": "low",
+            "category": "bug-risk",
+            "description": "Soft-deleted rows (deleted = 1) are not excluded from toggleTodo or updateTodo. A todo that was deleted can still be edited or toggled by id, which is inconsistent with getTodos hiding it.",
+            "suggestion": "Add `AND deleted = 0` to the UPDATE WHERE clauses in toggleTodo and updateTodo, and check the affected-row count so callers learn when no live row matched."
+          },
+          {
+            "line": 13,
+            "severity": "low",
+            "category": "bug-risk",
+            "description": "The id and text parameters are not validated. NaN, non-integer, or empty-string values pass straight to SQL. The SQL is parameterized, so there is no injection risk, but bad values are stored or silently ignored with no feedback.",
+            "suggestion": "Validate inputs at the function boundary: require Number.isInteger(id) and id > 0, and reject empty or whitespace-only text (and consider a maximum length) before calling db.execute."
+          },
+          {
+            "line": 1,
+            "severity": "low",
+            "category": "best-practice",
+            "description": "`// @ts-ignore` suppresses the type error for the neverchange import, so the whole module is untyped and every db reference falls back to `any`.",
+            "suggestion": "Provide a declaration file (e.g. `declare module 'neverchange'` with the used API) or install typed package definitions, and remove the @ts-ignore."
+          },
+          {
+            "line": 15,
+            "severity": "low",
+            "category": "maintainability",
+            "description": "The migration callbacks declare a parameter `db: any` that shadows the module-level `db` variable. This is confusing and makes it unclear which handle a migration uses.",
+            "suggestion": "Rename the parameter (e.g. `tx` or `conn`) or accept the handle the library passes, and type it explicitly."
+          },
+          {
+            "line": 42,
+            "severity": "low",
+            "category": "maintainability",
+            "description": "Every successful operation logs to the console (e.g. 'Todo added successfully'). This adds noise in production and is not a configurable logging mechanism.",
+            "suggestion": "Remove the success logs or route them through a logger with levels so they can be disabled in production."
+          },
+          {
+            "line": 49,
+            "severity": "info",
+            "category": "performance",
+            "description": "getTodos loads every non-deleted row with SELECT * and no LIMIT or pagination. Performance will degrade as the todo list grows, and the client receives columns it may not need.",
+            "suggestion": "Select only the required columns and add pagination (LIMIT/OFFSET or keyset on id) if the list can grow large. Add an index on deleted if filtering becomes slow."
+          },
+          {
+            "line": 21,
+            "severity": "info",
+            "category": "best-practice",
+            "description": "Migration version 2 uses a bare ALTER TABLE ADD COLUMN. It is safe only if the library records the applied version reliably and never re-runs migration 2 against a database that already has the column.",
+            "suggestion": "Confirm in the neverchange documentation that migrations run exactly once per version. Alternatively, guard the change with a check against the table schema."
+          },
+          {
+            "line": 40,
+            "severity": "info",
+            "category": "style",
+            "description": "Formatting is inconsistent: `if(db)` lacks a space, the call arguments at lines 39-41 have an uneven indent and trailing comma, and some lines carry trailing whitespace (line 42).",
+            "suggestion": "Run Prettier or ESLint with a consistent config to normalize spacing, indentation, and trailing commas."
+          }
+        ],
+        "overallScore": 52,
+        "summary": "The file uses parameterized SQL throughout, so there is no SQL injection exposure. The main concern is a bug introduced by the refactor: the `if(db) db;` no-op discards the cached instance, so each initDb() call re-creates and re-initializes the database, with a race under concurrent calls. The file also has no guard against use before initialization, inconsistent error handling across functions, soft-deleted rows that can still be modified, and unvalidated inputs. The remaining items are minor style and maintainability points. The file does not pass the review as-is."
+      },
+      "testCoverage": {
+        "file": "src/db.ts",
+        "hasTests": false,
+        "testFiles": [],
+        "untestedPaths": [
+          {
+            "type": "function",
+            "location": "initDb (guard clause 'if(db) db;')",
+            "priority": "high",
+            "reasoning": "The guard 'if(db) db;' is a no-op because it has no return statement. Every call to initDb creates a new NeverChangeDB, re-registers migrations, and calls init again, so the cached-instance check never takes effect. No test exercises a second call.",
+            "suggestedTest": "Mock 'neverchange' so NeverChangeDB is a spy; call initDb() twice and assert the constructor was called once."
+          },
+          {
+            "type": "function",
+            "location": "initDb (migration registration and init)",
+            "priority": "medium",
+            "reasoning": "initDb registers two migrations (versions 1 and 2) and then calls init. Nothing checks the version order, the migration count, or that init runs after addMigrations.",
+            "suggestedTest": "Assert addMigrations receives versions [1, 2] and is invoked before init."
+          },
+          {
+            "type": "branch",
+            "location": "initDb migration version 1 (up: CREATE TABLE IF NOT EXISTS todos)",
+            "priority": "medium",
+            "reasoning": "The v1 up function creates the todos table with id, text NOT NULL, and completed BOOLEAN DEFAULT 0. No test checks the SQL or runs it.",
+            "suggestedTest": "Invoke the v1 up() with a mock execute and assert the CREATE TABLE statement contains the expected columns and constraints."
+          },
+          {
+            "type": "branch",
+            "location": "initDb migration version 2 (up: ALTER TABLE todos ADD COLUMN deleted)",
+            "priority": "medium",
+            "reasoning": "The v2 migration adds the deleted column that the soft-delete logic and getTodos filter depend on. Nothing verifies the statement.",
+            "suggestedTest": "Invoke the v2 up() with a mock execute and assert the ALTER TABLE statement adds deleted BOOLEAN NOT NULL DEFAULT 0."
+          },
+          {
+            "type": "branch",
+            "location": "addTodo (catch block)",
+            "priority": "high",
+            "reasoning": "addTodo catches INSERT failures, logs them, and returns normally. The caller cannot tell that the todo was not saved, so the UI could show success while data is lost. The error path has no test.",
+            "suggestedTest": "Make execute reject; assert addTodo resolves without throwing and console.error is called with 'Failed to add todo:'."
+          },
+          {
+            "type": "function",
+            "location": "addTodo (success path)",
+            "priority": "medium",
+            "reasoning": "The success path runs a parameterized INSERT and logs success. No test checks the SQL text or the bound parameter.",
+            "suggestedTest": "Assert execute is called with 'INSERT INTO todos (text) VALUES (?)' and ['Buy milk']."
+          },
+          {
+            "type": "function",
+            "location": "getTodos (filter and ordering)",
+            "priority": "medium",
+            "reasoning": "getTodos must hide soft-deleted rows (deleted = 0) and return newest first (ORDER BY id DESC). Neither behavior is asserted.",
+            "suggestedTest": "Assert query is called with 'SELECT * FROM todos WHERE deleted = 0 ORDER BY id DESC'."
+          },
+          {
+            "type": "branch",
+            "location": "getTodos (rows || [] fallback)",
+            "priority": "medium",
+            "reasoning": "When query resolves with null or undefined, getTodos falls back to an empty array. This fallback is untested.",
+            "suggestedTest": "Make query resolve undefined; assert getTodos resolves to []."
+          },
+          {
+            "type": "edge-case",
+            "location": "getTodos (query rejection)",
+            "priority": "medium",
+            "reasoning": "getTodos has no try/catch, so a failed query rejects to the caller. The test suite should confirm that the rejection propagates.",
+            "suggestedTest": "Make query reject; assert getTodos rejects with the same error."
+          },
+          {
+            "type": "function",
+            "location": "toggleTodo",
+            "priority": "medium",
+            "reasoning": "toggleTodo flips the completed flag with a SQL expression and has no error handling. Nothing checks the SQL or the bound id.",
+            "suggestedTest": "Assert execute is called with 'UPDATE todos SET completed = NOT completed WHERE id = ?' and [id]."
+          },
+          {
+            "type": "edge-case",
+            "location": "toggleTodo (execute rejection)",
+            "priority": "medium",
+            "reasoning": "Unlike the other mutators, toggleTodo has no try/catch and must let errors propagate. No test confirms this.",
+            "suggestedTest": "Make execute reject; assert toggleTodo rejects with that error."
+          },
+          {
+            "type": "branch",
+            "location": "updateTodo (success and catch-and-rethrow)",
+            "priority": "medium",
+            "reasoning": "updateTodo logs and rethrows on failure. Neither the parameter order ([text, id]) nor the rethrow is asserted, so a swapped argument order would silently corrupt todo text.",
+            "suggestedTest": "Assert execute receives ['New text', 5] and that a rejection is rethrown after console.error."
+          },
+          {
+            "type": "branch",
+            "location": "deleteTodo (soft delete and catch-and-rethrow)",
+            "priority": "high",
+            "reasoning": "deleteTodo soft-deletes by setting deleted = 1 and rethrows on failure. Nothing asserts the soft-delete SQL or the rethrow. A regression to a hard DELETE, or to a swallowed error, would lose data or hide failed deletes.",
+            "suggestedTest": "Assert execute is called with 'UPDATE todos SET deleted = 1 WHERE id = ?' and [id]; make execute reject and assert the error is rethrown."
+          },
+          {
+            "type": "edge-case",
+            "location": "All exported functions before initDb has run (db is null)",
+            "priority": "medium",
+            "reasoning": "The module-level db starts as null. addTodo catches the resulting TypeError and only logs it. getTodos, toggleTodo, updateTodo, and deleteTodo throw or reject. No test covers calls made before initialization.",
+            "suggestedTest": "Import a fresh module and call getTodos() without initDb(); assert it rejects with a TypeError."
+          },
+          {
+            "type": "edge-case",
+            "location": "updateTodo, toggleTodo, deleteTodo with an id that matches no row",
+            "priority": "low",
+            "reasoning": "The UPDATE statements do not check affected-row counts, so a missing id is a silent no-op. This may be intended but is undocumented.",
+            "suggestedTest": "Against a real database, call updateTodo with a nonexistent id and document the resulting behavior."
+          },
+          {
+            "type": "edge-case",
+            "location": "addTodo with empty or whitespace-only text",
+            "priority": "low",
+            "reasoning": "addTodo performs no validation. An empty string satisfies NOT NULL and is inserted, so blank todos can be created.",
+            "suggestedTest": "Assert addTodo('') calls execute with [''], documenting whether validation belongs in the caller."
+          }
+        ],
+        "coverageEstimate": 0,
+        "summary": "src/db.ts has no test coverage. The repository has no test files in src/ and no test runner configured in package.json. All six exports (initDb, addTodo, getTodos, toggleTodo, updateTodo, deleteTodo) and their migration definitions are untested. The highest-risk gaps are the no-op initDb guard, the silently swallowed addTodo error, and the soft-delete path in deleteTodo. Findings are based on static inspection of the supplied file content; no tests were run."
+      },
+      "refactorings": {
+        "file": "src/db.ts",
+        "suggestions": [
+          {
+            "type": "simplify",
+            "location": "initDb (line 4)",
+            "impact": "low",
+            "description": "The statement `if(db) db;` has no effect. It reads the variable and discards the result, so it is dead code.",
+            "before": "export async function initDb() {\n  if(db) db;\n\n  db = new NeverChangeDB(DB_NAME);",
+            "after": "export async function initDb() {\n  db = new NeverChangeDB(DB_NAME);",
+            "benefits": "Removing the no-op makes the function easier to read. If the original intent was an early return (`if (db) return;`), that is a behavior change and should be decided explicitly."
+          },
+          {
+            "type": "extract-function",
+            "location": "initDb (addMigrations block)",
+            "impact": "low",
+            "description": "The migration definitions are rebuilt on every call to initDb. They are static schema data and can live at module scope.",
+            "before": "export async function initDb() {\n  if(db) db;\n\n  db = new NeverChangeDB(DB_NAME);\n\n  db.addMigrations([...inline migrations...]);\n  await db.init();\n}",
+            "after": "const MIGRATIONS = [ /* version 1 and version 2 definitions */ ];\n\nexport async function initDb() {\n  db = new NeverChangeDB(DB_NAME);\n  db.addMigrations(MIGRATIONS);\n  await db.init();\n}",
+            "benefits": "The schema history is visible in one place and separated from connection logic. Behavior is unchanged."
+          },
+          {
+            "type": "rename",
+            "location": "initDb (migration up callbacks)",
+            "impact": "low",
+            "description": "Each migration's `up` callback names its parameter `db`, which shadows the module-level `let db`.",
+            "before": "up: async (db: any) => {\n  await db.execute(`...`);\n},",
+            "after": "up: async (migrationDb: any) => {\n  await migrationDb.execute(`...`);\n},",
+            "benefits": "The distinct name removes the shadowing, making clear the migration operates on the handle passed by the runner."
+          },
+          {
+            "type": "modernize",
+            "location": "line 1 (// @ts-ignore on the neverchange import)",
+            "impact": "low",
+            "description": "`// @ts-ignore` silences every type error on the import line. A typed module declaration keeps checking active. Check the library's own typings first and use them if they exist.",
+            "before": "// @ts-ignore\nimport { NeverChangeDB } from 'neverchange';\n\nlet db: any = null;",
+            "after": "// src/types/neverchange.d.ts\ndeclare module 'neverchange' {\n  export class NeverChangeDB {\n    constructor(name: string);\n    addMigrations(migrations: { version: number; up: (db: NeverChangeDB) => Promise<void> }[]): void;\n    init(): Promise<void>;\n    execute(sql: string, params?: unknown[]): Promise<void>;\n    query<T = unknown>(sql: string, params?: unknown[]): Promise<T[]>;\n  }\n}\n\n// src/db.ts\nimport { NeverChangeDB } from 'neverchange';\n\nlet db: NeverChangeDB | null = null;",
+            "benefits": "Type checking stays active and `db` is no longer `any`, so the compiler can catch misuse. Runtime behavior is unchanged."
+          },
+          {
+            "type": "modernize",
+            "location": "getTodos",
+            "impact": "medium",
+            "description": "getTodos returns untyped `any` rows and uses `||` for the empty-array fallback. A Todo type documents the row shape, and `??` expresses the intended null/undefined fallback. Column types should be checked against the library's actual return values.",
+            "before": "export async function getTodos() {\n  const rows = await db.query('SELECT * FROM todos WHERE deleted = 0 ORDER BY id DESC');\n  return rows || [];\n}",
+            "after": "export interface Todo {\n  id: number;\n  text: string;\n  completed: 0 | 1;\n  deleted: 0 | 1;\n}\n\nexport async function getTodos(): Promise<Todo[]> {\n  const rows = await db.query<Todo>('SELECT * FROM todos WHERE deleted = 0 ORDER BY id DESC');\n  return rows ?? [];\n}",
+            "benefits": "Callers get typed rows. `??` falls back only for null or undefined, which is the actual intent."
+          },
+          {
+            "type": "extract-function",
+            "location": "addTodo, updateTodo, deleteTodo",
+            "impact": "low",
+            "description": "Three functions repeat the same try / execute / console.log / catch / console.error pattern. Only the messages and the rethrow behavior differ.",
+            "before": "export async function updateTodo(id: number, text: string) {\n  try {\n    await db.execute('UPDATE todos SET text = ? WHERE id = ?', [text, id]);\n    console.log('Todo updated successfully');\n  } catch (error) {\n    console.error('Failed to update todo:', error);\n    throw error;\n  }\n}",
+            "after": "async function runStatement(sql: string, params: unknown[], messages: { success: string; failure: string }, { rethrow = true } = {}) {\n  try {\n    await db.execute(sql, params);\n    console.log(messages.success);\n  } catch (error) {\n    console.error(messages.failure, error);\n    if (rethrow) throw error;\n  }\n}",
+            "benefits": "Logging and error handling are defined in one place. The rethrow option keeps the existing difference between addTodo (swallow) and the others (rethrow) explicit."
+          }
+        ],
+        "summary": "Six refactoring suggestions for src/db.ts: remove the no-op `if(db) db;`, move static migrations to module scope, rename the shadowing `db` parameter, replace `@ts-ignore` with a typed module declaration, type the todo rows and use `??` in getTodos, and consolidate the repeated try/catch blocks. The inconsistent error handling is preserved rather than changed."
+      }
+    },
+    {
+      "file": "package.json",
+      "codeQuality": {
+        "file": "package.json",
+        "issues": [
+          {
+            "line": 18,
+            "severity": "medium",
+            "category": "security",
+            "description": "The PR adds `\"neverchange\": \"^0.0.1\"`, an unvetted, pre-1.0 third-party package. Nothing in the PR uses it, and it runs in the install and build pipeline, so it is a supply-chain risk. The diff shows no lockfile change in this file, so resolved versions and integrity hashes cannot be checked from this file alone.",
+            "suggestion": "Before merging, confirm the package's npm publisher, repository, and maintenance history, and check it for install scripts. Remove the dependency if it is not needed. If it is needed, commit the matching package-lock.json entry and run `npm ci --ignore-scripts` in CI where possible."
+          },
+          {
+            "line": 18,
+            "severity": "low",
+            "category": "maintainability",
+            "description": "The dependency is declared but not referenced by any source file in this PR. Unused dependencies add install weight and attack surface.",
+            "suggestion": "Add the dependency together with the code that imports it, or drop it until it is needed."
+          },
+          {
+            "line": 18,
+            "severity": "info",
+            "category": "best-practice",
+            "description": "Caret ranges on 0.0.x versions are very narrow: `^0.0.1` resolves only to 0.0.1, so the dependency will not receive minor or patch updates automatically.",
+            "suggestion": "Keep the pin intentional. Document why, or use an exact version to make the intent explicit."
+          },
+          {
+            "line": 11,
+            "severity": "info",
+            "category": "maintainability",
+            "description": "The file has no test script. This predates the PR and is not introduced by it.",
+            "suggestion": "Add a `test` script once tests exist, so CI can run them alongside the build and lint scripts."
+          }
+        ],
+        "overallScore": 80,
+        "summary": "The PR's only change to this file is adding the `neverchange@^0.0.1` dependency, which is unvetted and unused in this PR. The main concern is supply-chain risk, rated medium. The rest of the manifest shows no security or performance problems."
+      },
+      "testCoverage": {
+        "file": "package.json",
+        "hasTests": false,
+        "testFiles": [],
+        "untestedPaths": [
+          {
+            "type": "edge-case",
+            "location": "dependencies.neverchange (lockfile and install resolution)",
+            "priority": "medium",
+            "reasoning": "The PR adds \"neverchange\": \"^0.0.1\" but the manifest alone does not prove the lockfile was updated or that the package resolves. No test or CI check verifies this.",
+            "suggestedTest": "Read package.json and package-lock.json in a node:test; assert dependencies.neverchange is '^0.0.1' and that lock.packages['node_modules/neverchange'] exists."
+          },
+          {
+            "type": "edge-case",
+            "location": "dependencies.neverchange (installed package resolution)",
+            "priority": "low",
+            "reasoning": "The build script only type-checks and bundles source files. If neverchange fails to resolve after install, the build does not exercise it.",
+            "suggestedTest": "Run `npm ls neverchange --depth=0` in a clean install and assert it succeeds."
+          }
+        ],
+        "coverageEstimate": 0,
+        "summary": "No test files exist for this manifest, and none are configured. A JSON manifest has no executable branches, so the untested paths are limited to install and lockfile verification for the new neverchange dependency."
+      },
+      "refactorings": {
+        "file": "package.json",
+        "suggestions": [
+          {
+            "type": "simplify",
+            "location": "dependencies > \"@sqlite.org/sqlite-wasm\"",
+            "impact": "low",
+            "description": "The direct dependency on @sqlite.org/sqlite-wasm is no longer imported by src/db.ts in this PR. It remains installed transitively through neverchange, so removing the direct entry only drops the project's own declared dependency.",
+            "before": "\"dependencies\": {\n    \"@chakra-ui/react\": \"^2.8.2\",\n    \"@emotion/react\": \"^11.13.3\",\n    \"@emotion/styled\": \"^11.13.0\",\n    \"@sqlite.org/sqlite-wasm\": \"^3.46.1-build2\",\n    \"framer-motion\": \"^11.3.31\",\n    \"neverchange\": \"^0.0.1\",\n    \"react\": \"^18.3.1\",\n    \"react-dom\": \"^18.3.1\"\n  }",
+            "after": "\"dependencies\": {\n    \"@chakra-ui/react\": \"^2.8.2\",\n    \"@emotion/react\": \"^11.13.3\",\n    \"@emotion/styled\": \"^11.13.0\",\n    \"framer-motion\": \"^11.3.31\",\n    \"neverchange\": \"^0.0.1\",\n    \"react\": \"^18.3.1\",\n    \"react-dom\": \"^18.3.1\"\n  }",
+            "benefits": "Keeps the manifest aligned with actual source imports. Confirm no remaining imports exist before removing, and use `npm uninstall` so package-lock.json stays consistent."
+          }
+        ],
+        "summary": "One refactoring is recommended: remove the unused direct dependency @sqlite.org/sqlite-wasm after confirming no remaining imports. No other structural issues were found."
+      }
+    },
+    {
+      "file": "package-lock.json",
+      "codeQuality": {
+        "file": "package-lock.json",
+        "issues": [
+          {
+            "line": 16,
+            "severity": "medium",
+            "category": "security",
+            "description": "The PR adds `neverchange` `^0.0.1` as a runtime dependency. It is a pre-1.0 package from an unfamiliar publisher, so it carries supply-chain risk. The lockfile does not show the maintainer, repository, or install-time scripts.",
+            "suggestion": "Before merging, verify the package's npm publisher, source repository, and install scripts. Confirm the package is needed. If kept, pin it exactly and enable a dependency audit step in CI."
+          }
+        ],
+        "overallScore": 88,
+        "summary": "The changed lockfile entries look structurally correct: the resolved URL points to the official npm registry, an sha512 integrity hash is present, and the transitive range matches the root dependency. The only meaningful concern is supply-chain risk from adding an unvetted, pre-1.0 runtime dependency. No findings are reported for lines outside the diff."
+      },
+      "testCoverage": {
+        "file": "package-lock.json",
+        "hasTests": false,
+        "testFiles": [],
+        "untestedPaths": [
+          {
+            "type": "edge-case",
+            "location": "Lock entry node_modules/neverchange (integrity, resolved URL, version)",
+            "priority": "high",
+            "reasoning": "The PR adds a new third-party package (neverchange 0.0.1) that pulls in @sqlite.org/sqlite-wasm. Nothing in the repo verifies the integrity hash, the resolved registry URL, or the version pin, so a tampered or mistyped lock entry would go unnoticed.",
+            "suggestedTest": "Parse package-lock.json and assert lock.packages['node_modules/neverchange'] has version 0.0.1, the official registry resolved URL, a sha512 integrity string, and the expected @sqlite.org/sqlite-wasm dependency range."
+          },
+          {
+            "type": "edge-case",
+            "location": "Root dependency 'neverchange' in packages[''].dependencies vs. package.json consistency",
+            "priority": "medium",
+            "reasoning": "The lockfile root entry must match package.json. Drift between them causes `npm ci` to fail or install an unintended version. No check compares the two.",
+            "suggestedTest": "Assert lock.packages[''].dependencies.neverchange equals pkg.dependencies.neverchange."
+          },
+          {
+            "type": "function",
+            "location": "Clean install (npm ci) with the updated lockfile",
+            "priority": "medium",
+            "reasoning": "A clean `npm ci` is the practical check that the lock and package.json agree and that every resolved package installs. Nothing in the repo runs this in CI.",
+            "suggestedTest": "Verification step: in a clean checkout run `npm ci` and confirm node_modules/neverchange and node_modules/@sqlite.org/sqlite-wasm exist."
+          },
+          {
+            "type": "function",
+            "location": "Project build and lint after adding neverchange",
+            "priority": "low",
+            "reasoning": "Adding a dependency should not change compile output, but running the build and lint still confirms the lockfile change did not break the toolchain.",
+            "suggestedTest": "Verification step: run `npm run build` and `npm run lint`."
+          }
+        ],
+        "coverageEstimate": 0,
+        "summary": "No test files and no test coverage exist for package-lock.json. A lockfile has no executable branches, so the gaps are verification checks: integrity and pin validation of the new entry (high), root spec consistency with package.json (medium), a clean npm ci install (medium), and build/lint (low)."
+      },
+      "refactorings": {
+        "file": "package-lock.json",
+        "suggestions": [],
+        "summary": "No refactoring changes are required. The diff has the field layout npm generates, so it appears to be produced by npm rather than hand-edited."
+      }
+    }
+  ],
+  "summary": {
+    "totalFiles": 3,
+    "overallScore": 65,
+    "criticalIssues": 0,
+    "highPriorityTests": 4,
+    "refactoringOpportunities": 7
+  },
+  "recommendations": [
+    {
+      "priority": "high",
+      "category": "security",
+      "description": "Vet the newly added unvetted pre-1.0 runtime dependency 'neverchange' (^0.0.1) before merging: verify its npm publisher, source repository, and install scripts, confirm it is needed, and pin/audit it in CI. Since no source file in this PR imports it, remove it if it is not required.",
+      "files": [
+        "package.json",
+        "package-lock.json"
+      ]
+    },
+    {
+      "priority": "high",
+      "category": "bug-risk",
+      "description": "Fix the no-op guard in initDb: `if(db) db;` lacks a return, so every call re-creates the NeverChangeDB, re-registers migrations, and re-runs init (with a race under concurrent calls). Cache the initialization promise at module level and return it on subsequent calls.",
+      "files": [
+        "src/db.ts"
+      ]
+    },
+    {
+      "priority": "high",
+      "category": "testing",
+      "description": "Add a test runner and tests for src/db.ts covering the highest-risk gaps: initDb reuse, addTodo's swallowed insert error, and deleteTodo's soft-delete SQL and rethrow behavior. Mock the neverchange module so the tests do not need a browser or OPFS.",
+      "files": [
+        "src/db.ts"
+      ]
+    },
+    {
+      "priority": "medium",
+      "category": "bug-risk",
+      "description": "Guard exported functions against use before initDb() (db is null) and apply one consistent error-handling policy. addTodo currently swallows failures while updateTodo and deleteTodo rethrow, and toggleTodo and getTodos have no handling. Consider also excluding soft-deleted rows from toggleTodo and updateTodo.",
+      "files": [
+        "src/db.ts"
+      ]
+    },
+    {
+      "priority": "medium",
+      "category": "maintainability",
+      "description": "Replace the `// @ts-ignore` on the neverchange import and the pervasive `any` type with a typed module declaration for the used API (NeverChangeDB, addMigrations, init, execute, query) and a Todo row type.",
+      "files": [
+        "src/db.ts"
+      ]
+    },
+    {
+      "priority": "medium",
+      "category": "refactoring",
+      "description": "Reduce duplication and clarify structure in src/db.ts: move the static migration definitions to module scope, rename the shadowing `db` parameter in migration callbacks, and consolidate the repeated try/catch/log blocks in addTodo, updateTodo, and deleteTodo into one helper.",
+      "files": [
+        "src/db.ts"
+      ]
+    },
+    {
+      "priority": "low",
+      "category": "refactoring",
+      "description": "Remove the now-unused direct dependency '@sqlite.org/sqlite-wasm' from package.json after confirming no remaining imports, using npm uninstall so the lockfile stays consistent.",
+      "files": [
+        "package.json"
+      ]
+    }
+  ],
+  "metadata": {
+    "analyzedAt": "2026-12-15T00:00:00.000Z",
+    "duration": 300000,
+    "agentVersions": {
+      "code-quality-analyzer": "1.0.0",
+      "test-coverage-analyzer": "1.0.0",
+      "refactoring-suggester": "1.0.0"
+    }
+  }
+}

@@ -1,0 +1,153 @@
+{
+  "pullRequest": {
+    "owner": "lucaong",
+    "repo": "minisearch",
+    "number": 295
+  },
+  "fileReviews": [
+    {
+      "file": "src/MiniSearch.ts",
+      "codeQuality": {
+        "file": "src/MiniSearch.ts",
+        "issues": [
+          {
+            "line": 1706,
+            "severity": "low",
+            "category": "bug-risk",
+            "description": "The destructuring defaults only apply when a weight is undefined. If a JavaScript caller passes null for a weight (for example weights: { fuzzy: null }), the null is used as-is, and the multiplication silently yields 0 instead of the default. TypeScript types forbid null here, so this only affects untyped callers.",
+            "suggestion": "Use nullish coalescing for each field, for example `const fuzzyWeight = weights?.fuzzy ?? defaultSearchOptions.weights.fuzzy` and the same for prefix, so that null and undefined both fall back to the defaults. Optionally add a unit test that passes null."
+          },
+          {
+            "line": 49,
+            "severity": "low",
+            "category": "maintainability",
+            "description": "The @default JSDoc values (0.45 and 0.375) are hard-coded text that duplicates the literals in defaultSearchOptions. If the defaults change, the documentation can silently drift from the runtime behavior. The reviewer could not read the full file to confirm that these literals match defaultSearchOptions.",
+            "suggestion": "Confirm that the documented values match defaultSearchOptions.weights. Consider adding a test that asserts the documented defaults equal the runtime defaults, or deriving the docs from a single shared constant."
+          }
+        ],
+        "overallScore": 90,
+        "summary": "The PR correctly makes SearchOptions.weights fields optional and fixes the destructuring so that an explicit undefined in user weights no longer overrides the default weights. No security or performance problems are visible in the changed regions. Two minor concerns: null values bypass the defaults for untyped JavaScript callers, and the @default docs duplicate literal values that could drift from the runtime defaults. Limitation: the full file could not be read with the available tools, so the review is based on the PR patch hunks."
+      },
+      "testCoverage": {
+        "file": "src/MiniSearch.ts",
+        "hasTests": true,
+        "testFiles": [
+          "src/MiniSearch.test.js"
+        ],
+        "untestedPaths": [
+          {
+            "type": "branch",
+            "location": "search() weights destructuring: explicit undefined values (weights = { fuzzy: undefined } and weights = { prefix: undefined }) now fall back to defaultSearchOptions.weights",
+            "priority": "high",
+            "reasoning": "This is the one intentional behavior change in the PR. Before, the spread { ...defaults, ...weights } let an explicit undefined overwrite the default, which would produce NaN scores. The new destructuring defaults fix that. The change is only verifiable from the patch; the test file could not be inspected, so it is unconfirmed whether any assertion covers it. Without a regression test, the fallback can silently break again.",
+            "suggestedTest": "test('falls back to default weights when a weight is explicitly undefined', () => { const ms = new MiniSearch({ fields: ['title'] }); ms.addAll([{ id: 1, title: 'hello world' }, { id: 2, title: 'hello there' }]); const withUndefined = ms.search('helo', { fuzzy: 0.2, weights: { fuzzy: undefined, prefix: undefined } }); const withDefaults = ms.search('helo', { fuzzy: 0.2 }); expect(withUndefined).toEqual(withDefaults); expect(withUndefined.every(r => Number.isFinite(r.score))).toBe(true); });"
+          },
+          {
+            "type": "branch",
+            "location": "search() weights destructuring: weights = {} (empty object) uses defaults for both fuzzy and prefix",
+            "priority": "medium",
+            "reasoning": "An empty options object is a common caller pattern and should match the omitted-weights result. The patch shows this path but a test asserting it could not be verified.",
+            "suggestedTest": "test('empty weights object behaves like omitted weights', () => { const ms = new MiniSearch({ fields: ['title'] }); ms.addAll([{ id: 1, title: 'programming guide' }, { id: 2, title: 'program notes' }]); expect(ms.search('progam', { weights: {} })).toEqual(ms.search('progam')); });"
+          },
+          {
+            "type": "branch",
+            "location": "search() weights destructuring: weights omitted entirely (undefined) and weights = null via the `weights || {}` guard",
+            "priority": "medium",
+            "reasoning": "Both are branches of the `weights || {}` expression. Both must yield default scoring, and null must not throw. Test coverage for these could not be verified.",
+            "suggestedTest": "test('null or omitted weights use default scoring without throwing', () => { const ms = new MiniSearch({ fields: ['title'] }); ms.addAll([{ id: 1, title: 'searching engine' }]); const base = ms.search('serching'); expect(ms.search('serching', { weights: null })).toEqual(base); expect(ms.search('serching', {})).toEqual(base); });"
+          },
+          {
+            "type": "edge-case",
+            "location": "search() weights destructuring: explicit zero values (weights = { fuzzy: 0 } or { prefix: 0 }) must be preserved and not replaced by defaults",
+            "priority": "high",
+            "reasoning": "Destructuring defaults apply only to undefined, so 0 is kept. An implementation that used || instead would silently replace 0 with the default. Zero disables fuzzy or prefix matching, so this must be preserved. No test for it could be verified.",
+            "suggestedTest": "test('weight of 0 disables fuzzy matching instead of falling back to default', () => { const ms = new MiniSearch({ fields: ['title'] }); ms.addAll([{ id: 1, title: 'hello world' }]); expect(ms.search('helo', { fuzzy: 0.2, weights: { fuzzy: 0 } })).toEqual([]); expect(ms.search('helo', { fuzzy: 0.2 }).length).toBeGreaterThan(0); });"
+          },
+          {
+            "type": "branch",
+            "location": "search() weights destructuring: partial weights (only fuzzy or only prefix supplied) keep the other weight at its default",
+            "priority": "medium",
+            "reasoning": "With partial objects the unspecified key must take its default, and the supplied key must be applied. The patch shows both behaviors in the destructuring; a test for each partial case could not be verified.",
+            "suggestedTest": "test('partial weights keep the default for the omitted key', () => { const ms = new MiniSearch({ fields: ['title'] }); ms.addAll([{ id: 1, title: 'configuration' }, { id: 2, title: 'configure' }]); expect(ms.search('configur', { weights: { fuzzy: 0.5 } })).toEqual(ms.search('configur', { weights: { fuzzy: 0.5, prefix: 0.375 } })); expect(ms.search('configur', { weights: { prefix: 0.9 } })).toEqual(ms.search('configur', { weights: { fuzzy: 0.45, prefix: 0.9 } })); });"
+          },
+          {
+            "type": "edge-case",
+            "location": "SearchOptions type: weights.fuzzy and weights.prefix are now optional (fuzzy?: number, prefix?: number)",
+            "priority": "low",
+            "reasoning": "This is a compile-time typing change with low runtime risk. A type-level check would confirm that a partial weights object compiles and that the documented @default values match defaultSearchOptions.",
+            "suggestedTest": "test('defaultSearchOptions weights match documented defaults', () => { expect(MiniSearch.defaultSearchOptions.weights).toEqual({ fuzzy: 0.45, prefix: 0.375 }); });"
+          }
+        ],
+        "coverageEstimate": 0,
+        "summary": "Test coverage could not be verified. The full source file could not be read with the available tools, and the test file src/MiniSearch.test.js could not be inspected, so its assertions are unknown. The hasTests value reflects the presence of the test file on master, not an inspection of its contents. The coverageEstimate of 0 means not determined rather than a measured 0 percent. The changed weights-destructuring branches (omitted, empty, null, partial, explicit undefined, explicit 0) are the key paths to verify; the explicit-undefined fallback is the highest-risk change. Re-run with the file and test contents available to confirm which paths are already asserted."
+      },
+      "refactorings": {
+        "file": "src/MiniSearch.ts",
+        "suggestions": [
+          {
+            "type": "modernize",
+            "location": "Search method, weights destructuring (changed region from PR #295)",
+            "impact": "low",
+            "description": "The fallback for an absent `weights` option uses `||`. Since `weights` is typed as `{ fuzzy?: number, prefix?: number } | undefined`, the nullish coalescing operator `??` expresses the intent more precisely. The result is identical for every value that can reach this line under the declared type.",
+            "before": "const {\n  fuzzy: fuzzyWeight = defaultSearchOptions.weights.fuzzy,\n  prefix: prefixWeight = defaultSearchOptions.weights.prefix\n} = weights || {}",
+            "after": "const {\n  fuzzy: fuzzyWeight = defaultSearchOptions.weights.fuzzy,\n  prefix: prefixWeight = defaultSearchOptions.weights.prefix\n} = weights ?? {}",
+            "benefits": "Follows the modern nullish-coalescing idiom and makes the intent explicit. The behavior for the documented option type is unchanged."
+          }
+        ],
+        "summary": "Partial review only. The analysis is based on the changed regions quoted in the PR patch because the full file could not be read. Within those regions the only supported suggestion is a low-impact modernize change from || to ??. The move from object spread to per-field destructuring defaults is already a sound simplification. No other structural or unused-code findings could be verified."
+      }
+    }
+  ],
+  "summary": {
+    "totalFiles": 1,
+    "overallScore": 90,
+    "criticalIssues": 0,
+    "highPriorityTests": 2,
+    "refactoringOpportunities": 1
+  },
+  "recommendations": [
+    {
+      "priority": "high",
+      "category": "testing",
+      "description": "Add regression tests for the intentional behavior change: explicit undefined weights (fuzzy: undefined, prefix: undefined) must fall back to defaults, and explicit 0 must be preserved and not replaced by defaults, since 0 disables fuzzy or prefix matching.",
+      "files": [
+        "src/MiniSearch.ts",
+        "src/MiniSearch.test.js"
+      ]
+    },
+    {
+      "priority": "medium",
+      "category": "testing",
+      "description": "Add tests for the other weights branches: omitted weights, empty weights object, null weights through the guard, and partial weights where only one key is supplied. Each should be asserted to produce the same scores as the default configuration.",
+      "files": [
+        "src/MiniSearch.ts",
+        "src/MiniSearch.test.js"
+      ]
+    },
+    {
+      "priority": "medium",
+      "category": "bug-risk",
+      "description": "Null values for weight fields bypass the destructuring defaults for untyped JavaScript callers and yield a score of 0. Use nullish coalescing per field (weights?.fuzzy ?? default) so that null and undefined both fall back to defaults. Also consider replacing the || guard with ??.",
+      "files": [
+        "src/MiniSearch.ts"
+      ]
+    },
+    {
+      "priority": "low",
+      "category": "maintainability",
+      "description": "The @default JSDoc values (0.45 and 0.375) duplicate literals in defaultSearchOptions and could drift. Confirm they match the runtime defaults, and consider a test asserting the documented defaults equal defaultSearchOptions.weights.",
+      "files": [
+        "src/MiniSearch.ts"
+      ]
+    }
+  ],
+  "metadata": {
+    "analyzedAt": "2026-12-15T05:59:49Z",
+    "duration": 60000,
+    "agentVersions": {
+      "code-quality-analyzer": "1.0.0",
+      "test-coverage-analyzer": "1.0.0",
+      "refactoring-suggester": "1.0.0"
+    }
+  }
+}

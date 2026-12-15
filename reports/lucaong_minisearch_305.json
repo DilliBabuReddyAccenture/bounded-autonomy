@@ -1,0 +1,245 @@
+{
+  "pullRequest": {
+    "owner": "lucaong",
+    "repo": "minisearch",
+    "number": 305
+  },
+  "fileReviews": [
+    {
+      "file": "src/MiniSearch.ts",
+      "codeQuality": {
+        "file": "src/MiniSearch.ts",
+        "issues": [
+          {
+            "line": 0,
+            "severity": "medium",
+            "category": "bug-risk",
+            "description": "In executeQuerySpec, the spread { ...searchOptions, filter: undefined, ...query, queries: undefined } clears the outer searchOptions.filter for QueryCombinations that do not define their own filter, so that filter is not applied in the combined-level pass. Note: search() also applies the top-level filter afterwards, so the effect depends on the intended contract.",
+            "suggestion": "Resolve the filter explicitly (for example query.filter ?? searchOptions.filter) and document the intended semantics. Add a test covering a filter passed via searchOptions together with a queries array."
+          },
+          {
+            "line": 0,
+            "severity": "medium",
+            "category": "bug-risk",
+            "description": "The options object carrying the combination-level filter is passed to every executeQuery(subquery, options) call, so the same predicate can run per subquery and again on the combined results. Filter side effects (counting, logging, rate limiting) would see documents multiple times, and subquery-level filtering happens before combineWith is applied.",
+            "suggestion": "Strip the filter before running subqueries (for example subOptions = { ...options, filter: undefined }) and apply the combination-level filter only once on the combined results. Document per-subquery versus combination-level filter semantics."
+          },
+          {
+            "line": 0,
+            "severity": "low",
+            "category": "performance",
+            "description": "The combined-level filter loop calls makeResult for every combined document, rebuilding result objects (Object.keys and Object.assign of stored fields) that are discarded when the filter rejects them.",
+            "suggestion": "Build each result once and reuse it for both filtering and output, or cache results per docId during the combined pass."
+          },
+          {
+            "line": 0,
+            "severity": "medium",
+            "category": "bug-risk",
+            "description": "In makeResult, Object.assign(result, storedFields) runs after computed fields are set, so a stored field named id, score, terms, queryTerms or match overwrites library-computed values. The extraction carries this ordering issue into the helper, and filters receive the corrupted result.",
+            "suggestion": "Assign stored fields first and then set reserved computed fields, or skip colliding keys. Document the precedence rule or reject collisions."
+          },
+          {
+            "line": 0,
+            "severity": "info",
+            "category": "security",
+            "description": "Object.assign copies stored fields with [[Set]] semantics, so an own key named __proto__ in stored data would change the prototype of the result object.",
+            "suggestion": "Copy stored fields with Object.defineProperty over Object.keys, or exclude __proto__, constructor and prototype keys."
+          }
+        ],
+        "overallScore": 70,
+        "summary": "Reviewed only the changed hunks of src/MiniSearch.ts (the full file could not be read by the agent). Main concerns are filter handling in executeQuerySpec (outer filter dropped by spread; filter run at both subquery and combined levels) and a pre-existing stored-field overwrite risk now carried into makeResult. No critical or high findings in the reviewed hunks. Line numbers are 0 because the hunks carry no line positions."
+      },
+      "testCoverage": {
+        "file": "src/MiniSearch.ts",
+        "hasTests": true,
+        "testFiles": [
+          "src/MiniSearch.test.js"
+        ],
+        "untestedPaths": [
+          {
+            "type": "branch",
+            "location": "executeQuerySpec() - QueryCombination branch, combination-level options.filter applied after combineResults",
+            "priority": "high",
+            "reasoning": "The PR adds a post-combination pass that deletes non-matching docIds from the combined Map. The only changed test sets filters on sub-queries, so this branch is not exercised by the changed hunks.",
+            "suggestedTest": "it('applies a combination-level filter to the combined results', () => { const ms = new MiniSearch({ fields: ['title'], storeFields: ['category'] }); ms.addAll([{ id: 1, title: 'war novel', category: 'fiction' }, { id: 2, title: 'war poem', category: 'poetry' }, { id: 3, title: 'poem essay', category: 'nonfiction' }]); const results = ms.search({ queries: [{ queries: ['war'] }, { queries: ['poem'] }], combineWith: 'OR', filter: (r) => r.category !== 'poetry' }); expect(results.map((r) => r.id).sort()).toEqual([1, 3]) })"
+          },
+          {
+            "type": "branch",
+            "location": "executeQuerySpec() - options.filter reset to undefined for a combination without its own filter",
+            "priority": "high",
+            "reasoning": "The spread order drops a filter passed in searchOptions for combinations unless the combination supplies its own filter. The intended contract is not asserted by any changed test.",
+            "suggestedTest": "it('does not apply a search-options filter to a combination that has no filter of its own', () => { const ms = new MiniSearch({ fields: ['title'], storeFields: ['category'] }); ms.addAll([{ id: 1, title: 'war novel', category: 'fiction' }, { id: 2, title: 'war poem', category: 'poetry' }]); const results = ms.search({ queries: [{ queries: ['war'] }], combineWith: 'OR' }, { filter: (r) => r.category === 'fiction' }); expect(results.map((r) => r.id).sort()).toEqual([1, 2]) })"
+          },
+          {
+            "type": "branch",
+            "location": "executeQuerySpec() - combineWith 'AND' with a combination-level filter",
+            "priority": "medium",
+            "reasoning": "Only the default OR combination is covered. Under AND the intersection and the filter deletion both apply, and their ordering is not asserted.",
+            "suggestedTest": "it('intersects sub-query results and then applies the combination filter under AND', () => { const ms = new MiniSearch({ fields: ['title'], storeFields: ['category'] }); ms.addAll([{ id: 1, title: 'war poem', category: 'poetry' }, { id: 2, title: 'war novel', category: 'fiction' }, { id: 3, title: 'poem', category: 'poetry' }]); const results = ms.search({ queries: [{ queries: ['war'] }, { queries: ['poem'] }], combineWith: 'AND', filter: (r) => r.category === 'poetry' }); expect(results.map((r) => r.id)).toEqual([1]) })"
+          },
+          {
+            "type": "function",
+            "location": "makeResult(docId, rawValue)",
+            "priority": "medium",
+            "reasoning": "makeResult was extracted and is now used by the combination filter path. Its output shape (id, quality-weighted score, terms, queryTerms, match, stored fields) is only checked indirectly through search().",
+            "suggestedTest": "it('builds a result with quality-weighted score and stored fields', () => { const ms = new MiniSearch({ fields: ['title'], storeFields: ['category'] }); ms.addAll([{ id: 1, title: 'war', category: 'fiction' }]); const [result] = ms.search({ queries: ['war'] }); expect(result.id).toBe(1); expect(result.category).toBe('fiction'); expect(result.terms).toEqual(['war']); expect(result.queryTerms).toEqual(['war']); expect(result.score).toBeGreaterThan(0) })"
+          },
+          {
+            "type": "edge-case",
+            "location": "executeQuerySpec() - combination-level filter rejecting every combined result",
+            "priority": "medium",
+            "reasoning": "When the filter removes all docIds the combined Map must be empty and the result must be an empty array.",
+            "suggestedTest": "it('returns an empty array when the combination filter rejects all results', () => { const ms = new MiniSearch({ fields: ['title'], storeFields: ['category'] }); ms.addAll([{ id: 1, title: 'war', category: 'fiction' }]); const results = ms.search({ queries: [{ queries: ['war'] }], combineWith: 'OR', filter: () => false }); expect(results).toEqual([]) })"
+          }
+        ],
+        "coverageEstimate": 50,
+        "summary": "Analysis based only on the changed hunks; the full file could not be read. The changed test covers per-sub-query filters under the default OR combination. The combination-level filter deletion branch, the searchOptions filter reset, AND interaction, the all-rejected edge case and direct makeResult behavior are not asserted. Estimate is static and tests were not executed; suggested snippets should be checked against the actual fixture and API."
+      },
+      "refactorings": {
+        "file": "src/MiniSearch.ts",
+        "suggestions": [
+          {
+            "type": "extract-function",
+            "location": "MiniSearch.executeQuerySpec (QueryCombination branch, after combineResults)",
+            "impact": "low",
+            "description": "Move the inline filter loop that deletes non-matching entries from the combined Map into a small named helper so executeQuerySpec focuses on query dispatch. In-place delete during Map iteration is valid JavaScript, so behavior is preserved.",
+            "before": "const combined = combineResults(results, queryCombination)\nif (options.filter) {\n  for (const [docId, rawValue] of combined) {\n    const result = this.makeResult(docId, rawValue)\n    if (!options.filter(result)) combined.delete(docId)\n  }\n}\nreturn combined",
+            "after": "const combined = combineResults(results, queryCombination)\napplyFilter(combined, options.filter, (docId, rawValue) => this.makeResult(docId, rawValue))\nreturn combined",
+            "benefits": "Separates filtering from combination logic, reduces nesting in executeQuerySpec, and makes the filtering step testable."
+          },
+          {
+            "type": "simplify",
+            "location": "MiniSearch.executeQuerySpec (filter handling across query shapes)",
+            "impact": "low",
+            "description": "If the non-combination path also needs filtering, apply the filter once after query-type dispatch instead of only in the combination branch. Verify against the full file first; do not push the filter down into subqueries, since per-subquery score and match differ.",
+            "before": "// QueryCombination branch only\nif (options.filter) { /* delete non-matching entries */ }",
+            "after": "const combined = isCombination ? combineResults(results, queryCombination) : results\napplyFilter(combined, options.filter, (docId, rawValue) => this.makeResult(docId, rawValue))\nreturn combined",
+            "benefits": "Guarantees every query shape honors options.filter consistently and avoids future branches forgetting it."
+          }
+        ],
+        "summary": "Based only on the changed hunks. Main suggestion is a small filter helper with unchanged semantics; a second, lower-confidence suggestion needs confirmation against the full file."
+      }
+    },
+    {
+      "file": "src/MiniSearch.test.js",
+      "codeQuality": {
+        "file": "src/MiniSearch.test.js",
+        "issues": [],
+        "overallScore": 95,
+        "summary": "Reviewed only the changed hunks; the full file could not be read. The new test is well-formed and its assertions would fail if per-subquery filters were ignored. Whitespace, let-to-const and blank-line changes are behavior-neutral. No issues found in the reviewed hunks; the expected count of 2 depends on the fixture, which was not verified."
+      },
+      "testCoverage": {
+        "file": "src/MiniSearch.test.js",
+        "hasTests": true,
+        "testFiles": [
+          "src/MiniSearch.test.js"
+        ],
+        "untestedPaths": [
+          {
+            "type": "branch",
+            "location": "QueryCombination-level filter applied after sub-query results are combined",
+            "priority": "medium",
+            "reasoning": "The added test only exercises filters on individual sub-queries. The combination-level filter is a separate post-combine code path not verified by the changed hunks.",
+            "suggestedTest": "it('applies a combination-level filter after combining sub-queries', () => { const results = ms.search({ queries: ['del', 'como'], combineWith: 'OR', filter: (r) => r.category === 'poetry' }); expect(results.length).toBeGreaterThan(0); expect(results.every((r) => r.category === 'poetry')).toBe(true) })"
+          },
+          {
+            "type": "branch",
+            "location": "combineWith: 'AND' combined with a combination-level filter",
+            "priority": "medium",
+            "reasoning": "Under AND the intersection and the combination filter interact; the PR does not assert this.",
+            "suggestedTest": "it('intersects sub-query matches under AND and then applies the combination filter', () => { const results = ms.search({ queries: ['del', 'como'], combineWith: 'AND', filter: (r) => r.category === 'fiction' }); expect(results.every((r) => r.category === 'fiction')).toBe(true) })"
+          },
+          {
+            "type": "branch",
+            "location": "unfiltered sub-query returns matches from all categories",
+            "priority": "low",
+            "reasoning": "The default filter undefined path is implicit; an unfiltered query should not be restricted.",
+            "suggestedTest": "it('does not restrict an unfiltered sub-query', () => { const categories = new Set(ms.search({ queries: ['del'], combineWith: 'OR' }).map((r) => r.category)); expect(categories).toEqual(new Set(['poetry', 'fiction'])) })"
+          },
+          {
+            "type": "edge-case",
+            "location": "filter that rejects every matching result",
+            "priority": "low",
+            "reasoning": "Rejecting all matches should yield an empty array; not covered by the PR.",
+            "suggestedTest": "it('returns an empty array when the filter rejects all matches', () => { const results = ms.search({ queries: ['del', 'como'], combineWith: 'OR', filter: () => false }); expect(results).toEqual([]) })"
+          }
+        ],
+        "coverageEstimate": 35,
+        "summary": "Based only on the changed hunks; a full review was not possible. The new test covers per-sub-query filters under OR, which is a real gain. Remaining changes add no behavioral coverage. Three gaps from the PR and one edge case are identified; estimate is low-confidence because unseen parts of the file may already cover some paths."
+      },
+      "refactorings": {
+        "file": "src/MiniSearch.test.js",
+        "suggestions": [],
+        "summary": "No refactoring changes required for the reviewed hunks. The full file could not be read, so the review is limited to the changed hunks."
+      }
+    }
+  ],
+  "summary": {
+    "totalFiles": 2,
+    "overallScore": 78,
+    "criticalIssues": 0,
+    "highPriorityTests": 2,
+    "refactoringOpportunities": 2
+  },
+  "recommendations": [
+    {
+      "priority": "high",
+      "category": "testing",
+      "description": "Add tests for the QueryCombination-level filter: a combination-level filter applied to combined results, and a filter passed via searchOptions for a combination without its own filter (which the spread order now drops). These are the two high-priority untested paths introduced by the PR.",
+      "files": [
+        "src/MiniSearch.ts",
+        "src/MiniSearch.test.js"
+      ]
+    },
+    {
+      "priority": "medium",
+      "category": "bug-risk",
+      "description": "Clarify and fix filter semantics in executeQuerySpec: the outer searchOptions.filter is cleared by the spread, and the same predicate is passed into every subquery as well as applied to combined results, so it can run multiple times per document and filter before combineWith. Strip the filter for subqueries and apply it once on combined results, and document the intended behavior.",
+      "files": [
+        "src/MiniSearch.ts"
+      ]
+    },
+    {
+      "priority": "medium",
+      "category": "bug-risk",
+      "description": "In makeResult, stored fields are assigned after computed fields, so a stored field named id, score, terms, queryTerms or match can overwrite library values. Assign stored fields first, then reserved fields, or reject collisions.",
+      "files": [
+        "src/MiniSearch.ts"
+      ]
+    },
+    {
+      "priority": "medium",
+      "category": "testing",
+      "description": "Add a direct test for makeResult output (quality-weighted score, terms, queryTerms, match, stored fields) and an edge-case test where a combination filter rejects all results, expecting an empty array. Also add a test for combineWith 'AND' with a combination-level filter.",
+      "files": [
+        "src/MiniSearch.ts",
+        "src/MiniSearch.test.js"
+      ]
+    },
+    {
+      "priority": "medium",
+      "category": "maintainability",
+      "description": "Extract the combination-level filter loop into a small applyFilter helper so executeQuerySpec focuses on dispatch and the filtering step can be unit-tested.",
+      "files": [
+        "src/MiniSearch.ts"
+      ]
+    },
+    {
+      "priority": "low",
+      "category": "performance",
+      "description": "The combined-level filter rebuilds full result objects for every candidate and discards rejected ones. Build each result once and reuse it for both filtering and output, or cache per docId.",
+      "files": [
+        "src/MiniSearch.ts"
+      ]
+    }
+  ],
+  "metadata": {
+    "analyzedAt": "2026-12-15T00:00:00.000Z",
+    "duration": 0,
+    "agentVersions": {
+      "code-quality-analyzer": "1.0.0",
+      "test-coverage-analyzer": "1.0.0",
+      "refactoring-suggester": "1.0.0"
+    }
+  }
+}
