@@ -95,7 +95,7 @@ its corresponding schema.
 
 1. Process every changed file individually.
 
-2. Run the three agent tasks concurrently whenever possible,
+2. Run the three agent tasks in parallel whenever possible,
    since their analysis responsibilities are independent.
 
 3. Parse and validate each agent response against its
